@@ -1,0 +1,99 @@
+# Invoice Processing Service
+
+A small service that takes invoice text, queues it, and returns structured JSON plus a one-line summary. An API service accepts the invoice, a worker processes it in the background, and the result is read back by job id.
+
+## Block diagram
+
+```
++-------------------------------------------------------------+
+|  Client                                                     |
++------------------+----------------------------^-------------+
+                   | POST /ingest               | GET /result/<job_id>
+                   v                            |
++------------------+----------------------------+-------------+
+|  API (FastAPI)                                              |
++---------+----------------------------------------^----------+
+          | push job                               | read status
+          v                                        |
++---------+---------+                    +---------+----------+
+|  Redis queue      |                    |  Postgres (jobs)   |
++---------+---------+                    +---------^----------+
+          | pop job                                | write result
+          v                                        |
++---------+----------------------------------------+----------+
+|  Worker: extract fields, build summary, save outcome        |
++-------------------------------------------------------------+
+```
+
+## How it works
+
+1. `POST /ingest` stores a job in Postgres with status `QUEUED` and pushes it onto a Redis list.
+2. The worker pops the job, extracts the fields, and saves the result with status `COMPLETED`, or `FAILED` with an error message.
+3. `GET /result/{job_id}` returns the status, summary and extracted fields.
+
+## Endpoints
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/health` | Liveness check |
+| POST | `/ingest` | Submit `raw_text` or a `file` |
+| GET | `/result/{job_id}` | Status, summary and extraction |
+
+## Run it
+
+```
+cp .env.example .env
+docker compose up --build
+curl http://localhost:8000/health
+```
+
+Submit an invoice and read the result:
+
+```
+curl -X POST http://localhost:8000/ingest \
+  -F $'raw_text=Invoice #INV-1001
+From: Acme Corporation
+Invoice Date: 2026-03-01
+Currency: USD
+Total Amount Due: 1200.50'
+
+curl http://localhost:8000/result/<job_id>
+```
+
+You can also upload a text file with `-F "file=@sample_data/invoice_1.txt"`.
+
+## Extracted fields
+
+Required: `document_type`, `invoice_number`, `invoice_date`, `vendor_name`, `currency`, `total_amount`. Optional: `due_date`, `tax_amount`, `confidence_score`.
+
+## Tests
+
+```
+python -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt -r requirements-dev.txt
+python -m pytest -q
+```
+
+The tests use Python 3.10 or newer (the Docker images use 3.11). The API tests replace the database and the queue with stubs, so they need no running services. They cover the field extraction, the defaults when nothing matches, and the `/health`, `/ingest` and `/result` endpoints.
+
+## Project layout
+
+```
+api/        FastAPI service
+worker/     queue consumer and extraction rules
+shared/     pydantic schemas used by both
+docs/       architecture notes
+infra/k8s/  placeholder for manifests
+tests/      pytest suite
+```
+
+## Limitations
+
+- Extraction is a set of regular expressions. It works on plain-text English invoices that follow a labelled layout and will miss other formats. Each field should sit on its own line, because the vendor name is read up to the next punctuation mark.
+- PDFs and images are not parsed. A binary upload is stored as a placeholder string.
+- Line items, addresses, PO number and payment terms exist in the schema but are never filled in.
+- The confidence score is a fixed value of 0.7, not a measured one.
+- There is no authentication, no retry for failed jobs and no job listing endpoint.
+- The Kubernetes folder only holds a placeholder README.
+- The tests stub the database and queue. The full Docker Compose stack is not covered by automated tests.
