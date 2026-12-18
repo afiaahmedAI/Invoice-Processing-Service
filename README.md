@@ -1,5 +1,7 @@
 # Invoice Processing Service
 
+![tests](https://github.com/afiaahmedAI/Invoice-Processing-Service/actions/workflows/tests.yml/badge.svg)
+
 A small service that takes invoice text, queues it, and returns structured JSON plus a one-line summary. An API service accepts the invoice, a worker processes it in the background, and the result is read back by job id.
 
 ## Block diagram
@@ -90,7 +92,7 @@ tests/      pytest suite
 
 ## Limitations
 
-- Extraction is a set of regular expressions. It works on plain-text English invoices that follow a labelled layout and will miss other formats. Each field should sit on its own line, because the vendor name is read up to the next punctuation mark.
+- Extraction is a set of regular expressions. It works on plain-text English invoices that follow a labelled layout and will miss other formats. The vendor name stops at the next field label, so a vendor whose name contains a word such as Total or Invoice is cut short.
 - PDFs and images are not parsed. A binary upload is stored as a placeholder string.
 - Line items, addresses, PO number and payment terms exist in the schema but are never filled in.
 - The confidence score is a fixed value of 0.7, not a measured one.
