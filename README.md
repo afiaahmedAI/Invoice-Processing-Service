@@ -40,6 +40,7 @@ A small service that takes invoice text, queues it, and returns structured JSON 
 | GET | `/health` | Liveness check |
 | POST | `/ingest` | Submit `raw_text` or a `file` |
 | GET | `/result/{job_id}` | Status, summary and extraction |
+| GET | `/jobs` | Recent jobs, optional `status`, `limit` (1 to 100), `offset` |
 
 ## Run it
 
@@ -63,6 +64,10 @@ curl http://localhost:8000/result/<job_id>
 ```
 
 You can also upload a text file with `-F "file=@sample_data/invoice_1.txt"`.
+
+## Retries
+
+The worker tries each job up to `MAX_ATTEMPTS` times (default 3), waiting `RETRY_DELAY_SECONDS` (default 1) between attempts, before marking it `FAILED`.
 
 ## Extracted fields
 
@@ -96,6 +101,7 @@ tests/      pytest suite
 - PDFs and images are not parsed. A binary upload is stored as a placeholder string.
 - Line items, addresses, PO number and payment terms exist in the schema but are never filled in.
 - The confidence score is a fixed value of 0.7, not a measured one.
-- There is no authentication, no retry for failed jobs and no job listing endpoint.
+- There is no authentication. Jobs are not separated per user.
+- Failed jobs are retried (3 attempts, 1 second apart by default) with the whole job repeated. The extractor is deterministic, so retries help with transient failures such as a database outage, not with input it cannot parse.
 - The Kubernetes folder only holds a placeholder README.
 - The tests stub the database and queue. The full Docker Compose stack is not covered by automated tests.
