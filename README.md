@@ -71,7 +71,7 @@ The worker tries each job up to `MAX_ATTEMPTS` times (default 3), waiting `RETRY
 
 ## Extracted fields
 
-Required: `document_type`, `invoice_number`, `invoice_date`, `vendor_name`, `currency`, `total_amount`. Optional: `due_date`, `tax_amount`, `confidence_score`.
+Required: `document_type`, `invoice_number`, `invoice_date`, `vendor_name`, `currency`, `total_amount`. Optional: `due_date`, `tax_amount`, `po_number`, `payment_terms`, `confidence_score`. A second example, `sample_data/invoice_2.txt`, includes a PO number and payment terms.
 
 ## Tests
 
@@ -80,6 +80,7 @@ python -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt -r requirements-dev.txt
 python -m pytest -q
+ruff check .
 ```
 
 The tests use Python 3.10 or newer (the Docker images use 3.11). The API tests replace the database and the queue with stubs, so they need no running services. They cover the field extraction, the defaults when nothing matches, and the `/health`, `/ingest` and `/result` endpoints.
@@ -98,9 +99,10 @@ tests/      pytest suite
 ## Limitations
 
 - Extraction is a set of regular expressions. It works on plain-text English invoices that follow a labelled layout and will miss other formats. The vendor name stops at the next field label, so a vendor whose name contains a word such as Total or Invoice is cut short.
+- Uploads and text larger than 1 MB (`MAX_UPLOAD_BYTES`) are rejected with HTTP 413.
 - PDFs and images are not parsed. A binary upload is stored as a placeholder string.
-- Line items, addresses, PO number and payment terms exist in the schema but are never filled in.
-- The confidence score is a fixed value of 0.7, not a measured one.
+- Line items and addresses exist in the schema but are never filled in. The PO number and payment terms are only picked up when they are labelled, for example `PO Number: PO-7731` and `Payment Terms: Net 30`.
+- The confidence score is the weighted share of fields found in the text. It measures completeness, not whether the values are correct.
 - There is no authentication. Jobs are not separated per user.
 - Failed jobs are retried (3 attempts, 1 second apart by default) with the whole job repeated. The extractor is deterministic, so retries help with transient failures such as a database outage, not with input it cannot parse.
 - The Kubernetes folder only holds a placeholder README.
